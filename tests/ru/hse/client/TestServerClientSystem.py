@@ -11,15 +11,16 @@ import pytest
 from ru.hse.client.Client import Client
 
 
-def _wait_port(process: Popen, port: int, log: Path) -> None:
-    deadline = time.monotonic() + 15
+def _wait_server_ready(process: Popen, port: int, log: Path) -> None:
+    # Сервер пишет эту строку после регистрации всех HTTP-маршрутов.
+    ready_message = f"Server is running on http://localhost:{port}"
+    deadline = time.monotonic() + 30
     while process.poll() is None and time.monotonic() < deadline:
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=0.3):
-                return
-        except OSError:
-            time.sleep(0.1)
-    raise RuntimeError(f"Сервер не запустился на порту {port}\n{log.read_text()}")
+        if ready_message in log.read_text(encoding="utf-8", errors="replace"):
+            return
+        time.sleep(0.1)
+    details = log.read_text(encoding="utf-8", errors="replace")
+    raise RuntimeError(f"Сервер не готов на порту {port}\n{details}")
 
 
 class TestServerClientSystem:
@@ -50,7 +51,7 @@ class TestServerClientSystem:
             text=True,
         ) as process:
             try:
-                _wait_port(process, port, log)
+                _wait_server_ready(process, port, log)
                 yield f"http://127.0.0.1:{port}"
             finally:
                 if process.poll() is None:
